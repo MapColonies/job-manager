@@ -5,7 +5,7 @@ import { getApp } from '../../../src/app';
 import { createJobAndTaskStatus, createUuid } from '../../mocks/values';
 import { TaskRepository } from '../../../src/DAL/repositories/taskRepository';
 import { JobRepository } from '../../../src/DAL/repositories/jobRepository';
-import { registerRepository, initTypeOrmMocks, RepositoryMocks, In } from '../../mocks/DBMock';
+import { registerRepository, initTypeOrmMocks, RepositoryMocks, In, queryRunnerMocks } from '../../mocks/DBMock';
 import { TaskEntity } from '../../../src/DAL/entity/task';
 import { IGetTaskResponse } from '../../../src/common/dataModels/tasks';
 import { ResponseCodes } from '../../../src/common/constants';
@@ -161,6 +161,16 @@ describe('tasks', function () {
         const taskResponse = convertTaskResponseToEntity(response.body as IGetTaskResponse);
         expect(taskResponse).toEqual(taskEntity);
         expect(response).toSatisfyApiSpec();
+      });
+
+      it('should only hand out tasks whose job is not Aborted or Expired', async function () {
+        taskRepositoryMocks.queryMock.mockResolvedValue([[], 0]);
+
+        await requestSender.retrieveAndStart('testType', '5');
+
+        // The dequeue is one raw SQL statement; with the DB mocked, the job-status filter is checked in the query text.
+        const [query] = taskRepositoryMocks.queryMock.mock.calls[0] as [string];
+        expect(query.replace(/\s+/g, ' ')).toContain(`jb.status NOT IN ('Aborted', 'Expired')`);
       });
     });
 
@@ -399,6 +409,35 @@ describe('tasks', function () {
         );
         expect(response).toSatisfyApiSpec();
         expect(response.body).toEqual({ code: ResponseCodes.JOB_ABORTED });
+      });
+
+      it('aborts the job and its pending tasks in one transaction', async () => {
+        jobRepositoryMocks.countMock.mockResolvedValue(1);
+        jobRepositoryMocks.findOneMock.mockResolvedValue(jobModelToEntity(createJobDataForGetJob()));
+
+        const response = await requestSender.abortJobAndTasks(jobId);
+
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(queryRunnerMocks.startTransaction).toHaveBeenCalledTimes(1);
+        expect(queryRunnerMocks.commitTransaction).toHaveBeenCalledTimes(1);
+        expect(queryRunnerMocks.rollbackTransaction).not.toHaveBeenCalled();
+        const transactionStart = queryRunnerMocks.startTransaction.mock.invocationCallOrder[0];
+        const transactionCommit = queryRunnerMocks.commitTransaction.mock.invocationCallOrder[0];
+        expect(jobRepositoryMocks.saveMock.mock.invocationCallOrder[0]).toBeGreaterThan(transactionStart);
+        expect(taskRepositoryMocks.updateMock.mock.invocationCallOrder[0]).toBeGreaterThan(transactionStart);
+        expect(taskRepositoryMocks.updateMock.mock.invocationCallOrder[0]).toBeLessThan(transactionCommit);
+      });
+
+      it('rolls back the job update when aborting its tasks fails', async () => {
+        jobRepositoryMocks.countMock.mockResolvedValue(1);
+        jobRepositoryMocks.findOneMock.mockResolvedValue(jobModelToEntity(createJobDataForGetJob()));
+        taskRepositoryMocks.updateMock.mockRejectedValue(new Error('db error'));
+
+        const response = await requestSender.abortJobAndTasks(jobId);
+
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        expect(queryRunnerMocks.rollbackTransaction).toHaveBeenCalledTimes(1);
+        expect(queryRunnerMocks.commitTransaction).not.toHaveBeenCalled();
       });
     });
 

@@ -132,6 +132,7 @@ export class TaskRepository extends GeneralRepository<TaskEntity> {
               WHERE  tk.status = 'Pending'::"operation_status_enum"
               AND tk.type = $1
               AND jb.type = $2
+              AND jb.status NOT IN ('Aborted', 'Expired')
           ORDER BY jb.priority DESC
               LIMIT  1
               FOR    UPDATE SKIP LOCKED

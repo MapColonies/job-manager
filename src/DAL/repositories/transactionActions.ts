@@ -23,6 +23,14 @@ export class TransactionActions {
     });
   }
 
+  /** Aborts the job and its Pending tasks together, so a dequeue can't take a task in between. */
+  public async abortJob(jobId: string): Promise<void> {
+    return this.handleTransaction(async (runner: QueryRunner) => {
+      await this.getJobRepository(runner).updateJob({ jobId, status: OperationStatus.ABORTED });
+      await this.getTaskRepository(runner).abortJobTasks(jobId);
+    });
+  }
+
   private async handleTransaction<T>(logic: (runner: QueryRunner) => Promise<T>): Promise<T> {
     const runner = await this.getTransactionRunner();
     try {
