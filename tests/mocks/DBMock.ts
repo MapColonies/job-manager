@@ -3,6 +3,7 @@ import { GeneralRepository } from '../../src/DAL/repositories/generalRepository'
 
 //functions
 const getCustomRepositoryMock = jest.fn();
+const queryRunnerGetCustomRepositoryMock = jest.fn();
 const createConnection = jest.fn();
 const inMock = jest.fn();
 const lessThanMock = jest.fn();
@@ -20,7 +21,7 @@ const queryRunnerMocks = {
   rollbackTransaction: jest.fn(),
   release: jest.fn(),
   manager: {
-    getCustomRepository: getCustomRepositoryMock,
+    getCustomRepository: queryRunnerGetCustomRepositoryMock,
   },
 };
 
@@ -31,6 +32,9 @@ let repositories: {
 const initTypeOrmMocks = (): void => {
   repositories = {};
   getCustomRepositoryMock.mockImplementation(<T>(key: ObjectType<T>) => {
+    return repositories[key.name];
+  });
+  queryRunnerGetCustomRepositoryMock.mockImplementation(<T>(key: ObjectType<T>) => {
     return repositories[key.name];
   });
   initQueryRunnerMocks();
@@ -166,6 +170,7 @@ export {
   bracketsMock as Brackets,
   bracketsMock,
   queryRunnerMocks,
+  queryRunnerGetCustomRepositoryMock,
   createQueryRunnerMock,
 };
 //decorator mocks

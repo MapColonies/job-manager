@@ -5,7 +5,7 @@ import { getApp } from '../../../src/app';
 import { createJobAndTaskStatus, createUuid } from '../../mocks/values';
 import { TaskRepository } from '../../../src/DAL/repositories/taskRepository';
 import { JobRepository } from '../../../src/DAL/repositories/jobRepository';
-import { registerRepository, initTypeOrmMocks, RepositoryMocks, In, queryRunnerMocks } from '../../mocks/DBMock';
+import { registerRepository, initTypeOrmMocks, RepositoryMocks, In, queryRunnerMocks, queryRunnerGetCustomRepositoryMock } from '../../mocks/DBMock';
 import { TaskEntity } from '../../../src/DAL/entity/task';
 import { IGetTaskResponse } from '../../../src/common/dataModels/tasks';
 import { ResponseCodes } from '../../../src/common/constants';
@@ -411,9 +411,23 @@ describe('tasks', function () {
         expect(response.body).toEqual({ code: ResponseCodes.JOB_ABORTED });
       });
 
+      // The transaction gets its own repository mocks, separate from the connection's, so a write that bypasses
+      // the transaction lands on the connection mocks and the test fails.
+      const useTransactionRepositories = (): { updateJob: jest.Mock; abortJobTasks: jest.Mock } => {
+        const transactionRepositories = { updateJob: jest.fn().mockResolvedValue(undefined), abortJobTasks: jest.fn().mockResolvedValue({}) };
+        queryRunnerGetCustomRepositoryMock.mockImplementation((repository: { name: string }) => {
+          if (repository.name === JobRepository.name) {
+            return { updateJob: transactionRepositories.updateJob };
+          }
+          return { abortJobTasks: transactionRepositories.abortJobTasks };
+        });
+        return transactionRepositories;
+      };
+
       it('aborts the job and its pending tasks in one transaction', async () => {
         jobRepositoryMocks.countMock.mockResolvedValue(1);
         jobRepositoryMocks.findOneMock.mockResolvedValue(jobModelToEntity(createJobDataForGetJob()));
+        const transactionRepositories = useTransactionRepositories();
 
         const response = await requestSender.abortJobAndTasks(jobId);
 
@@ -421,21 +435,30 @@ describe('tasks', function () {
         expect(queryRunnerMocks.startTransaction).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.commitTransaction).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.rollbackTransaction).not.toHaveBeenCalled();
+        // Both writes go through the transaction's repositories, not the connection's.
+        expect(transactionRepositories.updateJob).toHaveBeenCalledWith({ jobId, status: OperationStatus.ABORTED });
+        expect(transactionRepositories.abortJobTasks).toHaveBeenCalledWith(jobId);
+        expect(jobRepositoryMocks.saveMock).not.toHaveBeenCalled();
+        expect(taskRepositoryMocks.updateMock).not.toHaveBeenCalled();
+        // And both happen between the start and the commit.
         const transactionStart = queryRunnerMocks.startTransaction.mock.invocationCallOrder[0];
         const transactionCommit = queryRunnerMocks.commitTransaction.mock.invocationCallOrder[0];
-        expect(jobRepositoryMocks.saveMock.mock.invocationCallOrder[0]).toBeGreaterThan(transactionStart);
-        expect(taskRepositoryMocks.updateMock.mock.invocationCallOrder[0]).toBeGreaterThan(transactionStart);
-        expect(taskRepositoryMocks.updateMock.mock.invocationCallOrder[0]).toBeLessThan(transactionCommit);
+        for (const write of [transactionRepositories.updateJob, transactionRepositories.abortJobTasks]) {
+          expect(write.mock.invocationCallOrder[0]).toBeGreaterThan(transactionStart);
+          expect(write.mock.invocationCallOrder[0]).toBeLessThan(transactionCommit);
+        }
       });
 
       it('rolls back the job update when aborting its tasks fails', async () => {
         jobRepositoryMocks.countMock.mockResolvedValue(1);
         jobRepositoryMocks.findOneMock.mockResolvedValue(jobModelToEntity(createJobDataForGetJob()));
-        taskRepositoryMocks.updateMock.mockRejectedValue(new Error('db error'));
+        const transactionRepositories = useTransactionRepositories();
+        transactionRepositories.abortJobTasks.mockRejectedValue(new Error('db error'));
 
         const response = await requestSender.abortJobAndTasks(jobId);
 
         expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        expect(transactionRepositories.updateJob).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.rollbackTransaction).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.commitTransaction).not.toHaveBeenCalled();
       });
