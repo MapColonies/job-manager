@@ -162,16 +162,6 @@ describe('tasks', function () {
         expect(taskResponse).toEqual(taskEntity);
         expect(response).toSatisfyApiSpec();
       });
-
-      it('should only hand out tasks whose job is not Aborted or Expired', async function () {
-        taskRepositoryMocks.queryMock.mockResolvedValue([[], 0]);
-
-        await requestSender.retrieveAndStart('testType', '5');
-
-        // The dequeue is one raw SQL statement; with the DB mocked, the job-status filter is checked in the query text.
-        const [query] = taskRepositoryMocks.queryMock.mock.calls[0] as [string];
-        expect(query.replace(/\s+/g, ' ')).toContain(`jb.status NOT IN ('Aborted', 'Expired')`);
-      });
     });
 
     describe('Sad Path', () => {
@@ -183,6 +173,18 @@ describe('tasks', function () {
         expect(taskRepositoryMocks.queryMock).toHaveBeenCalledTimes(1);
         expect(response.status).toBe(httpStatusCodes.NOT_FOUND);
         expect(response).toSatisfyApiSpec();
+      });
+
+      it('should return status 404 and not hand out tasks whose job is Aborted or Expired', async function () {
+        taskRepositoryMocks.queryMock.mockResolvedValue([[], 0]);
+
+        const response = await requestSender.retrieveAndStart('testType', '5');
+
+        expect(response.status).toBe(httpStatusCodes.NOT_FOUND);
+        expect(response).toSatisfyApiSpec();
+        // The dequeue is one raw SQL statement; with the DB mocked, the job-status filter is checked in the query text.
+        const [query] = taskRepositoryMocks.queryMock.mock.calls[0] as [string];
+        expect(query.replace(/\s+/g, ' ')).toContain(`jb.status NOT IN ('Aborted', 'Expired')`);
       });
     });
   });
@@ -393,6 +395,19 @@ describe('tasks', function () {
   });
 
   describe('abort job and tasks', () => {
+    // The transaction gets its own repository mocks, separate from the connection's, so a write that bypasses
+    // the transaction lands on the connection mocks and the test fails.
+    const useTransactionRepositories = (): { updateJob: jest.Mock; abortJobTasks: jest.Mock } => {
+      const transactionRepositories = { updateJob: jest.fn().mockResolvedValue(undefined), abortJobTasks: jest.fn().mockResolvedValue({}) };
+      queryRunnerGetCustomRepositoryMock.mockImplementation((repository: { name: string }) => {
+        if (repository.name === JobRepository.name) {
+          return { updateJob: transactionRepositories.updateJob };
+        }
+        return { abortJobTasks: transactionRepositories.abortJobTasks };
+      });
+      return transactionRepositories;
+    };
+
     describe('Happy Path', () => {
       it('update job and pending tasks to "Aborted" status', async () => {
         jobRepositoryMocks.countMock.mockResolvedValue(1);
@@ -410,19 +425,6 @@ describe('tasks', function () {
         expect(response).toSatisfyApiSpec();
         expect(response.body).toEqual({ code: ResponseCodes.JOB_ABORTED });
       });
-
-      // The transaction gets its own repository mocks, separate from the connection's, so a write that bypasses
-      // the transaction lands on the connection mocks and the test fails.
-      const useTransactionRepositories = (): { updateJob: jest.Mock; abortJobTasks: jest.Mock } => {
-        const transactionRepositories = { updateJob: jest.fn().mockResolvedValue(undefined), abortJobTasks: jest.fn().mockResolvedValue({}) };
-        queryRunnerGetCustomRepositoryMock.mockImplementation((repository: { name: string }) => {
-          if (repository.name === JobRepository.name) {
-            return { updateJob: transactionRepositories.updateJob };
-          }
-          return { abortJobTasks: transactionRepositories.abortJobTasks };
-        });
-        return transactionRepositories;
-      };
 
       it('aborts the job and its pending tasks in one transaction', async () => {
         jobRepositoryMocks.countMock.mockResolvedValue(1);
@@ -447,8 +449,11 @@ describe('tasks', function () {
           expect(write.mock.invocationCallOrder[0]).toBeGreaterThan(transactionStart);
           expect(write.mock.invocationCallOrder[0]).toBeLessThan(transactionCommit);
         }
+        expect(response).toSatisfyApiSpec();
       });
+    });
 
+    describe('Sad Path', () => {
       it('rolls back the job update when aborting its tasks fails', async () => {
         jobRepositoryMocks.countMock.mockResolvedValue(1);
         jobRepositoryMocks.findOneMock.mockResolvedValue(jobModelToEntity(createJobDataForGetJob()));
@@ -461,10 +466,9 @@ describe('tasks', function () {
         expect(transactionRepositories.updateJob).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.rollbackTransaction).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.commitTransaction).not.toHaveBeenCalled();
+        expect(response).toSatisfyApiSpec();
       });
-    });
 
-    describe('Sad Path', () => {
       it('return 404 when job dont exists', async () => {
         jobRepositoryMocks.findOneMock.mockResolvedValue(undefined);
         const response = await requestSender.abortJobAndTasks(jobId);
