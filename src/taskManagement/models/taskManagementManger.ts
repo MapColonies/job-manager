@@ -3,12 +3,12 @@ import { NotFoundError } from '@map-colonies/error-types';
 import { Tracer } from '@opentelemetry/api';
 import { withSpanAsyncV4 } from '@map-colonies/telemetry';
 import { inject, injectable } from 'tsyringe';
-import { OperationStatus } from '@map-colonies/mc-priority-queue';
 import { SERVICES } from '../../common/constants';
 import { ConnectionManager } from '../../DAL/connectionManager';
 import { TaskRepository } from '../../DAL/repositories/taskRepository';
 import { IFindInactiveTasksRequest, IGetTaskResponse, IRetrieveAndStartRequest } from '../../common/dataModels/tasks';
 import { JobRepository } from '../../DAL/repositories/jobRepository';
+import { TransactionActions } from '../../DAL/repositories/transactionActions';
 import { IJobsParams, IJobsQuery } from '../../common/dataModels/jobs';
 
 @injectable()
@@ -19,7 +19,8 @@ export class TaskManagementManager {
   public constructor(
     @inject(SERVICES.LOGGER) private readonly logger: Logger,
     @inject(SERVICES.TRACER) public readonly tracer: Tracer,
-    private readonly connectionManager: ConnectionManager
+    private readonly connectionManager: ConnectionManager,
+    private readonly transactionActions: TransactionActions
   ) {}
 
   @withSpanAsyncV4
@@ -62,9 +63,7 @@ export class TaskManagementManager {
       throw new NotFoundError(message);
     }
 
-    await jobRepo.updateJob({ jobId: req.jobId, status: OperationStatus.ABORTED });
-    const taskRepo = await this.getTaskRepository();
-    await taskRepo.abortJobTasks(req.jobId);
+    await this.transactionActions.abortJob(req.jobId);
   }
 
   public async retrieveAndStart(req: IRetrieveAndStartRequest): Promise<IGetTaskResponse> {

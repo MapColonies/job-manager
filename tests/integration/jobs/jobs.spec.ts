@@ -1140,7 +1140,9 @@ describe('job', function () {
         expect(res.status).toBe(httpStatusCodes.BAD_REQUEST);
         expect(queryRunnerMocks.connect).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.startTransaction).toHaveBeenCalledTimes(1);
-        expect(queryRunnerMocks.manager.getCustomRepository).toHaveBeenCalledTimes(2);
+        // Inside the transaction only the job repository is taken: the job isn't resettable, so it stops before the tasks.
+        expect(queryRunnerMocks.manager.getCustomRepository).toHaveBeenCalledTimes(1);
+        expect(queryRunnerMocks.manager.getCustomRepository).toHaveBeenCalledWith(JobRepository);
         expect(queryRunnerMocks.commitTransaction).toHaveBeenCalledTimes(0);
         expect(queryRunnerMocks.rollbackTransaction).toHaveBeenCalledTimes(1);
         expect(queryRunnerMocks.release).toHaveBeenCalledTimes(1);
