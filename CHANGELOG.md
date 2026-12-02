@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [5.0.1](https://github.com/MapColonies/job-manager/compare/v5.0.0...v5.0.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* skip tasks of aborted jobs in dequeue and abort job with its tasks in one transaction (MAPCO-12869) ([#59](https://github.com/MapColonies/job-manager/issues/59)) ([9616a14](https://github.com/MapColonies/job-manager/commit/9616a1497a6d67cac37ee50f4a7f4e093d353a9d))
+
 ## [5.0.0](https://github.com/MapColonies/job-manager/compare/v4.1.0...v5.0.0) (2026-08-18)
 
 

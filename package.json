@@ -1,6 +1,6 @@
 {
   "name": "job-manager",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "Service for handling mapcolonies jobs & tasks",
   "main": "./src/index.ts",
   "scripts": {
