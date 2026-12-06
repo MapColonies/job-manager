@@ -20,6 +20,12 @@ global:
       useExternal: false
       externalSecretName: ''
 
+mclabels:
+  # environment: development # taken from global.mclabels.environment when not set
+  component: backend
+  partOf: job-management
+  owner: common
+
 enabled: true
 environment: "development"
 replicaCount: 1
