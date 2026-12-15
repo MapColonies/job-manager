@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [5.0.2](https://github.com/MapColonies/job-manager/compare/v5.0.1...v5.0.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **helm:** add mclabels to pod template labels ([#60](https://github.com/MapColonies/job-manager/issues/60)) ([ac85db6](https://github.com/MapColonies/job-manager/commit/ac85db6f86057b9d9ab635fbc4fca60dd779a155))
+
 ### [5.0.1](https://github.com/MapColonies/job-manager/compare/v5.0.0...v5.0.1) (2026-12-02)
 
 
